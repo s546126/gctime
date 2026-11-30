@@ -3,6 +3,7 @@
 
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from html.parser import HTMLParser
@@ -58,6 +59,26 @@ def check_consult(site):
         assert '<meta name="twitter:card" content="summary_large_image">' in text, path
 
 
+def check_not_found(site, paths, sitemap):
+    """自定义 404 页：禁止收录、无 canonical/广告/统计、覆盖 11 种语言且不进 sitemap。"""
+    nf = site / "404.html"
+    assert nf.is_file(), "缺少 404.html"
+    assert "/404.html" not in paths and "404.html" not in sitemap, "404.html 不应进入 sitemap.xml"
+    text = nf.read_text(encoding="utf-8")
+    assert '<html lang="en" dir="ltr">' in text
+    assert '<meta name="robots" content="noindex">' in text
+    assert 'rel="canonical"' not in text
+    assert 'id="gc-sponsor-slot"' not in text and "sponsor.js" not in text and "sponsor.test.js" not in text
+    assert "analytics" not in text.lower()
+    assert '<a class="cta" id="nf-home" href="/">' in text
+    for code in LANGS:
+        assert f'href="{TEXT[code]["hub_path"]}"' in text, code
+        assert TEXT[code]["not_found_h1"] in text, code
+    scripts = re.findall(r"<script>(.*?)</script>", text, re.S)
+    assert len(scripts) == 1, len(scripts)
+    subprocess.run(["node", "--check"], input=scripts[0], text=True, check=True)
+
+
 def check_text():
     """每种语言的键与 {占位符} 都和英文一致；抽查几处没有漏翻成英文。"""
     assert sorted(TEXT) == sorted(LANGS) and len(LANGS) == 11, LANGS
@@ -75,7 +96,8 @@ def check_text():
         if code == "en":
             continue
         for key in ("hub_title", "chart_a", "change", "moved", "same", "history", "cta", "q1", "a1", "faq",
-                    "other", "disclaimer", "all", "legend", "consult_cta", "lang_label"):
+                    "other", "disclaimer", "all", "legend", "consult_cta", "lang_label",
+                    "not_found_title", "not_found_h1", "not_found_desc", "not_found_home"):
             assert t[key] != en[key], (code, key)
         for key, value in t.items():
             if key not in SAME_OK and isinstance(value, str) and len(value) > 12:
@@ -192,6 +214,7 @@ def main():
         assert "Sitemap: https://bracketboss2026.com/sitemap.xml" in (site / "robots.txt").read_text()
         assert (site / "feed.xml").read_text().count("<entry>") == 12
         check_consult(site)
+        check_not_found(site, paths, sitemap)
         empty = Path(tmp) / "plain"
         build_seo.build(empty)
         assert 'id="gc-sponsor-slot"' not in (empty / "visa-bulletin" / "index.html").read_text(encoding="utf-8")
