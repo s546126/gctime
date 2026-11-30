@@ -4,7 +4,7 @@
 The predictor itself is a JS app, so search engines see almost no text on it. These pages are plain
 HTML (no app scripts): one page per category × country with the latest Visa Bulletin cutoffs (Chart A
 Final Action / Chart B Dates for Filing), month-over-month movement and a 24-month table, plus hubs,
-sitemap.xml, robots.txt and an Atom feed. EB-1/2/3 pages also list the latest USCIS pending I-485
+sitemap.xml, robots.txt, an Atom feed and a multi-language 404.html (`noindex`, no ads or analytics). EB-1/2/3 pages also list the latest USCIS pending I-485
 inventory by priority-date year (data/i485_queue.json, from scripts/build_i485_queue.py). Every other number comes from the bulletin history; the pages make
 no forecast of their own and send readers to the predictor for that. Online builds add the same
 bottom sponsor banner as the app (src/sponsor.js, which only runs on the production hosts). Online builds
@@ -617,6 +617,99 @@ def write_page(site, path, text):
     target.write_text(text, encoding="utf-8")
 
 
+NOT_FOUND_SCRIPT = r"""(function(){
+var D=__LOCALES__;
+function norm(v){
+if(!v)return '';
+var s=String(v).toLowerCase().replace(/_/g,'-');
+if(D[s])return s;
+for(var k in D){if(Object.prototype.hasOwnProperty.call(D,k)&&D[k].lang.toLowerCase()===s)return k;}
+var p=s.split('-')[0];
+if(D[p])return p;
+for(var k2 in D){if(Object.prototype.hasOwnProperty.call(D,k2)&&D[k2].lang.toLowerCase().split('-')[0]===p)return k2;}
+return '';
+}
+var segs=location.pathname.toLowerCase().split('/').filter(Boolean),lang='';
+if(segs.length){
+if(D[segs[0]])lang=segs[0];
+else if((segs[0]==='gctime'||segs[0]==='site')&&segs[1]&&D[segs[1]])lang=segs[1];
+}
+if(!lang){try{lang=norm(localStorage.getItem('gc_language'));}catch(e){}}
+if(!lang){
+try{
+var prefs=(navigator.languages||[]).concat([navigator.language]);
+for(var i=0;i<prefs.length;i++){lang=norm(prefs[i]);if(lang)break;}
+}catch(e){}
+}
+var t=D[lang]||D.en;
+document.documentElement.lang=t.lang;
+document.documentElement.dir=t.dir;
+document.title=t.title+' | GC Time';
+function set(id,val){var el=document.getElementById(id);if(el)el.textContent=val;}
+function href(id,val){var el=document.getElementById(id);if(el)el.setAttribute('href',val);}
+set('nf-nav',t.all);href('nf-nav',t.hubPath);
+set('nf-h1',t.h1);set('nf-desc',t.desc);
+set('nf-home',t.home);
+set('nf-hub',t.hub+' '+t.arrow);href('nf-hub',t.hubPath);
+set('nf-langs',t.langLabel);
+set('nf-disc',t.disclaimer);
+})();"""
+
+
+def build_not_found():
+    """Real 404 page (noindex, no canonical, no ads or analytics) so dead paths do not fall back to HTTP 200 index.html."""
+    en = TEXT["en"]
+    locales = {
+        code: {
+            "lang": TEXT[code]["lang"],
+            "dir": TEXT[code]["dir"],
+            "title": TEXT[code]["not_found_title"],
+            "h1": TEXT[code]["not_found_h1"],
+            "desc": TEXT[code]["not_found_desc"],
+            "home": TEXT[code]["not_found_home"],
+            "hub": TEXT[code]["hub_title"],
+            "hubPath": TEXT[code]["hub_path"],
+            "all": TEXT[code]["all"],
+            "arrow": TEXT[code]["arrow"],
+            "langLabel": TEXT[code]["lang_label"],
+            "disclaimer": TEXT[code]["disclaimer"],
+        }
+        for code in ORDER
+    }
+    lang_links = "".join(
+        f'<li><a href="{esc(TEXT[code]["hub_path"])}" hreflang="{esc(TEXT[code]["lang"])}" '
+        f'lang="{esc(TEXT[code]["lang"])}" dir="{esc(TEXT[code]["dir"])}">{esc(TEXT[code]["name"])}</a></li>'
+        for code in ORDER
+    )
+    script = NOT_FOUND_SCRIPT.replace("__LOCALES__", json.dumps(locales, ensure_ascii=False).replace("</", "<\\/"))
+    return f"""<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{esc(en["not_found_title"])} | {NAME}</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>{STYLE}</style>
+</head>
+<body>
+<header class="site"><a href="/">{NAME}</a><nav class="lang"><a id="nf-nav" href="/visa-bulletin/">{esc(en["all"])}</a></nav></header>
+<main>
+<p class="muted">404</p>
+<h1 id="nf-h1">{esc(en["not_found_h1"])}</h1>
+<p id="nf-desc">{esc(en["not_found_desc"])}</p>
+<p><a class="cta" id="nf-home" href="/">{esc(en["not_found_home"])}</a></p>
+<p><a id="nf-hub" href="/visa-bulletin/">{esc(en["hub_title"])} {esc(en["arrow"])}</a></p>
+<h2 id="nf-langs">{esc(en["lang_label"])}</h2>
+<ul class="links">{lang_links}</ul>
+</main>
+<footer><p id="nf-disc">{esc(en["disclaimer"])}</p></footer>
+<script>{script}</script>
+</body>
+</html>
+"""
+
+
 def build(site, sponsor_src=None, catalogs=None, analytics_src=None):
     """Write the pages into `site` (dist/site). Returns the paths written, for tests."""
     global ANALYTICS_TAG, QUEUE
@@ -641,6 +734,7 @@ def build(site, sponsor_src=None, catalogs=None, analytics_src=None):
     (site / "sitemap.xml").write_text(sitemap(urls), encoding="utf-8")
     (site / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {ORIGIN}/sitemap.xml\n", encoding="utf-8")
     (site / "feed.xml").write_text(feed(monthly, latest), encoding="utf-8")
+    (site / "404.html").write_text(build_not_found(), encoding="utf-8")
     return [p for p, _, _ in urls]
 
 
