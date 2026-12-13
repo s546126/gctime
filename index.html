@@ -377,16 +377,24 @@ var RELEASE_HISTORY = [
   ['2026-11', null, 'unknown'],
   ['2026-12', null, 'unknown']
 ]; // RELEASE_HISTORY_END
-var FILING_CHART = '?'; // 'A'=用表A递交；'B'=用表B递交；'?'=尚未取到（具体措辞见 FILING_CHART_STATE）
+var FILING_CHART = 'B'; // 'A'=用表A递交；'B'=用表B递交；'?'=尚未取到（具体措辞见 FILING_CHART_STATE）
 // 'pending'=USCIS 尚未更新该月（正常滞后）；'error'=我们抓取报错。两者必须区分显示，
 // 否则「抓取根本没跑通」会被「待确认」掩盖。探测器每次解析后写回此值。
-var FILING_CHART_STATE = 'pending';
+var FILING_CHART_STATE = 'ok';
 // 四态措辞。旧版一律显示「待确认」——那会被读成「正在加载」,把「抓取根本没跑通」
 // 掩盖过去,与本次 2026-09 漏抓事故同类。故必须区分「USCIS 尚未公布」与「我们抓取失败」。
 var USCIS_CHART_URL = 'https://www.uscis.gov/green-card/green-card-processes-and-procedures/' +
                       'visa-availability-priority-dates/adjustment-of-status-filing-charts-from-the-visa-bulletin';
 function chartLabel() {
-  if (FILING_CHART === 'A' || FILING_CHART === 'B') return t('bulletin.chart', { chart: FILING_CHART });
+  if (FILING_CHART === 'A' || FILING_CHART === 'B') {
+    var label = t('bulletin.chart', { chart: FILING_CHART });
+    if (VB_YEAR === 2026 && VB_MON === 12 && FILING_CHART === 'B') {
+      var decemberSource = USCIS_CHART_URL.replace('adjustment-of-status-filing-charts-from-the-visa-bulletin',
+        'when-to-file-your-adjustment-of-status-application-for-family-sponsored-or-employment-based-131');
+      label += ' <a href="' + decemberSource + '" target="_blank" rel="noopener">' + t('bulletin.checkUscis') + '</a>';
+    }
+    return label;
+  }
   var link = ' <a href="' + USCIS_CHART_URL + '" target="_blank" rel="noopener">' + t('bulletin.checkUscis') + '</a>';
   if (typeof FILING_CHART_STATE !== 'undefined' && FILING_CHART_STATE === 'error') {
     return '<span class="vb-warn">' + t('bulletin.fetchFailed') + '</span>' + link;
